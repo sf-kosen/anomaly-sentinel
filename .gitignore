@@ -1,0 +1,6 @@
+/sentinel
+/sentinel.exe
+*.db
+*.db-shm
+*.db-wal
+.env
