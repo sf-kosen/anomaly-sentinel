@@ -113,6 +113,17 @@ func (db *DB) SaveRecentEvent(ctx context.Context, event RecentEvent) error {
 	return err
 }
 
+func (db *DB) CleanupRecentEvents(ctx context.Context, beforeUnix int64) (int64, error) {
+	result, err := db.conn.ExecContext(ctx, `
+		DELETE FROM recent_events
+		WHERE created_at < ?
+	`, beforeUnix)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (db *DB) BuildRecentContext(ctx context.Context, q RecentQuery) (RecentContext, error) {
 	var result RecentContext
 	since5m := q.CreatedAt - 5*60

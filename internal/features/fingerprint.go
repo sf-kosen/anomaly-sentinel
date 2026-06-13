@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -37,6 +38,29 @@ func ExtractDomains(urls []string) []string {
 		domains = append(domains, host)
 	}
 	return domains
+}
+
+func DomainFingerprint(domains []string) uint64 {
+	if len(domains) == 0 {
+		return 0
+	}
+	unique := make([]string, 0, len(domains))
+	seen := map[string]struct{}{}
+	for _, domain := range domains {
+		if domain == "" {
+			continue
+		}
+		if _, ok := seen[domain]; ok {
+			continue
+		}
+		seen[domain] = struct{}{}
+		unique = append(unique, domain)
+	}
+	if len(unique) == 0 {
+		return 0
+	}
+	sort.Strings(unique)
+	return HashString(strings.Join(unique, "|"))
 }
 
 func HasDiscordInvite(input string) bool {

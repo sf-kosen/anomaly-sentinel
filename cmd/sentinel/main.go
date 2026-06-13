@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"anomaly-sentinel/internal/config"
 	sentinelDiscord "anomaly-sentinel/internal/discord"
@@ -30,6 +31,11 @@ func main() {
 	if err := db.Migrate(context.Background()); err != nil {
 		logger.Error("run migrations", "error", err)
 		os.Exit(1)
+	}
+	if deleted, err := db.CleanupRecentEvents(context.Background(), time.Now().Add(-24*time.Hour).Unix()); err != nil {
+		logger.Warn("cleanup recent events", "error", err)
+	} else if deleted > 0 {
+		logger.Info("cleanup recent events", "deleted", deleted)
 	}
 
 	bot, err := sentinelDiscord.NewBot(cfg, db, logger)

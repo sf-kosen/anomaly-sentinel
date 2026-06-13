@@ -26,6 +26,8 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, msg *discordgo.MessageCreate
 	}
 
 	vector := b.extractor.ExtractMessageVector(msg)
+	unlockProfile := b.profileLocks.lock(vector.GuildID + ":" + vector.UserID)
+	defer unlockProfile()
 
 	userProfile, err := b.db.GetOrCreateUserProfile(ctx, msg.GuildID, msg.Author.ID, vector.CreatedAt)
 	if err != nil {
@@ -45,7 +47,6 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, msg *discordgo.MessageCreate
 		return
 	}
 
-	behavior := classifyBehavior(userProfile)
 	featureSet := features.BuildFeatures(vector, userProfile.ToFeatureProfile(), recent)
 
 	if err := b.db.SaveRecentEvent(ctx, store.RecentEvent{
@@ -74,6 +75,7 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, msg *discordgo.MessageCreate
 	if err := b.db.UpdateUserProfile(ctx, updated); err != nil {
 		b.logger.Error("update user profile", "error", err, "guild_id", msg.GuildID, "user_id", msg.Author.ID)
 	}
+	behavior := classifyBehavior(updated)
 
 	b.logger.Info("message observed",
 		"guild_id", vector.GuildID,
@@ -84,7 +86,9 @@ func (b *Bot) onMessageCreate(s *discordgo.Session, msg *discordgo.MessageCreate
 		"profile", behavior,
 		"has_image", vector.HasImage,
 		"has_url", vector.HasURL,
+		"has_text", vector.HasText,
 		"content_fingerprint", vector.ContentFingerprintString(),
+		"domain_hash", vector.DomainHashString(),
 		"feature_count", len(featureSet.Vector()),
 		"top_signal", topFeatureSignal(featureSet),
 	)

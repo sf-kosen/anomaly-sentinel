@@ -20,10 +20,7 @@ func (e *Extractor) ExtractMessageVector(msg *discordgo.MessageCreate) MessageVe
 	domains := ExtractDomains(urls)
 
 	attachmentFP, hasImage, hasFile := AttachmentFingerprint(msg.Attachments)
-	domainHash := uint64(0)
-	if len(domains) > 0 {
-		domainHash = HashString(domains[0])
-	}
+	domainHash := DomainFingerprint(domains)
 
 	textHash := uint64(0)
 	if normalized != "" {

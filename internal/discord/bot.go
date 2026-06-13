@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
 	"anomaly-sentinel/internal/config"
 	"anomaly-sentinel/internal/features"
@@ -14,11 +15,12 @@ import (
 )
 
 type Bot struct {
-	cfg       config.Config
-	db        *store.DB
-	session   *discordgo.Session
-	extractor *features.Extractor
-	logger    *slog.Logger
+	cfg          config.Config
+	db           *store.DB
+	session      *discordgo.Session
+	extractor    *features.Extractor
+	logger       *slog.Logger
+	profileLocks *keyedMutex
 }
 
 func NewBot(cfg config.Config, db *store.DB, logger *slog.Logger) (*Bot, error) {
@@ -37,11 +39,12 @@ func NewBot(cfg config.Config, db *store.DB, logger *slog.Logger) (*Bot, error) 
 		discordgo.IntentsGuildMembers
 
 	bot := &Bot{
-		cfg:       cfg,
-		db:        db,
-		session:   session,
-		extractor: features.NewExtractor(),
-		logger:    logger,
+		cfg:          cfg,
+		db:           db,
+		session:      session,
+		extractor:    features.NewExtractor(),
+		logger:       logger,
+		profileLocks: newKeyedMutex(),
 	}
 
 	session.AddHandler(bot.onMessageCreate)
@@ -69,4 +72,26 @@ func classifyBehavior(p store.UserProfile) profile.BehaviorProfile {
 		CrossChannelRate:  p.CrossChannelRate,
 		UsualChannelCount: p.UsualChannelCount(),
 	})
+}
+
+type keyedMutex struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+func newKeyedMutex() *keyedMutex {
+	return &keyedMutex{locks: map[string]*sync.Mutex{}}
+}
+
+func (m *keyedMutex) lock(key string) func() {
+	m.mu.Lock()
+	lock, ok := m.locks[key]
+	if !ok {
+		lock = &sync.Mutex{}
+		m.locks[key] = lock
+	}
+	m.mu.Unlock()
+
+	lock.Lock()
+	return lock.Unlock
 }

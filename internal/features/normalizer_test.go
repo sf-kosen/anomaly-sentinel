@@ -20,6 +20,17 @@ func TestExtractDomains(t *testing.T) {
 	}
 }
 
+func TestDomainFingerprintIsOrderIndependent(t *testing.T) {
+	first := DomainFingerprint(ExtractDomains([]string{"https://b.example/a", "https://a.example/b"}))
+	second := DomainFingerprint(ExtractDomains([]string{"https://a.example/b", "https://b.example/a"}))
+	if first == 0 || second == 0 {
+		t.Fatal("domain fingerprint should not be zero")
+	}
+	if first != second {
+		t.Fatalf("DomainFingerprint differs by order: %x != %x", first, second)
+	}
+}
+
 func TestSimHashStable(t *testing.T) {
 	first := SimHash(NormalizeText("hello world https://example.com"))
 	second := SimHash(NormalizeText("HELLO  world https://x.test"))
