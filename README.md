@@ -42,17 +42,19 @@ Anomaly Sentinel は、将来的に軽量なオンライン学習モデルを使
 - `user_profiles` の作成と更新
 - Behavior Profile の分類
 - Tiny AI に渡すための `Features` 構築
+- 実験用 TinyModel
+- synthetic データによる AI 評価 CLI
 - 基本ユニットテスト
 
 未実装:
 
-- TinyModel の予測とオンライン学習
+- Bot 本体への TinyModel 接続
+- Mod feedback によるオンライン学習
 - Decision Engine
 - Strict Content Hold
 - Hard Evidence Gate
 - Message Quarantine
 - Mod レビュー用ボタン
-- feedback による学習
 - Capability Restriction
 - Slash Commands
 - Incident 管理
@@ -149,6 +151,111 @@ go build ./cmd/sentinel
 
 生成される実行ファイルは Windows では `sentinel.exe` になります。リポジトリには含めません。
 
+### Tiny AI 実験
+
+Bot 本体にはまだ AI 判定を接続していませんが、実験用 CLI で TinyModel の synthetic 評価を確認できます。
+
+```powershell
+go run ./cmd/ai-experiment
+```
+
+この CLI は、人工シナリオに対して以下を表示します。
+
+- 学習前後の spam quarantine rate
+- 通常投稿の quarantine false positive rate
+- 通常投稿の restrict false positive rate
+- シナリオ別 score
+- 上位理由
+
+現時点の Tiny AI は実験用です。Discord 上の削除、検疫、ロール付与、Timeout には接続していません。
+
+#### 2026-07-01 時点の synthetic 実験結果
+
+以下は `go run ./cmd/ai-experiment` を実行した結果の要約です。すべて人工的に作ったダミーデータでの評価であり、実サーバーの精度を保証するものではありません。
+
+評価に使った主なデータ:
+
+- `base`: 手作りの基本 synthetic シナリオ
+- `perturbed holdout`: base に揺らぎを加えた未学習データ
+- `ambiguous cases`: 正常とスパムが近い境界ケース
+- `normal stress holdout`: 盛り上がり時や正規告知など、誤検知しやすい正常投稿のみ
+- `8% label noise`: Mod feedback のミスを想定して 8% のラベルを反転した学習データ
+
+主要結果:
+
+```text
+seeded / perturbed holdout:
+  spam quarantine rate: 54.6% (225/412)
+  normal quarantine false positive: 0.0% (0/426)
+  quarantine accuracy: 77.7%
+
+trained / perturbed holdout:
+  spam quarantine rate: 100.0% (412/412)
+  normal quarantine false positive: 0.0% (0/426)
+  quarantine accuracy: 100.0%
+
+trained with 8% label noise / perturbed holdout:
+  spam quarantine rate: 97.8% (403/412)
+  normal quarantine false positive: 0.0% (0/426)
+  quarantine accuracy: 98.9%
+
+trained / ambiguous cases:
+  spam quarantine rate: 66.7% (2/3)
+  normal quarantine false positive: 0.0% (0/3)
+  quarantine accuracy: 83.3%
+
+trained / normal stress holdout:
+  normal review false positive: 7.4% (40/540)
+  normal quarantine false positive: 0.0% (0/540)
+  normal restrict false positive: 0.0% (0/540)
+```
+
+簡易ルールベースとの比較:
+
+```text
+rule baseline / perturbed holdout:
+  spam quarantine rate: 32.8% (135/412)
+  normal quarantine false positive: 0.0% (0/426)
+  quarantine accuracy: 66.9%
+
+rule baseline / ambiguous cases:
+  spam quarantine rate: 0.0% (0/3)
+  normal quarantine false positive: 0.0% (0/3)
+  quarantine accuracy: 50.0%
+```
+
+学習回数別の傾向:
+
+```text
+clean training:
+  epoch 0:   holdout hit 54.6%, stress quarantine FP 0.0%
+  epoch 3:   holdout hit 99.5%, stress quarantine FP 30.6%
+  epoch 10:  holdout hit 99.8%, stress quarantine FP 3.5%
+  epoch 18:  holdout hit 100.0%, stress quarantine FP 0.0%
+  epoch 40:  holdout hit 100.0%, stress quarantine FP 0.0%
+
+noisy training, 8% flipped labels:
+  epoch 18:  holdout hit 97.8%, stress quarantine FP 0.0%
+  epoch 40:  holdout hit 98.1%, stress quarantine FP 0.0%
+  epoch 160: holdout hit 96.6%, stress quarantine FP 0.0%
+  epoch 320: holdout hit 94.9%, stress quarantine FP 0.0%
+```
+
+見えている弱点:
+
+- 短い学習では、正常な盛り上がり投稿を強く疑いやすい
+- ラベルノイズがある状態で学習しすぎると、holdout の検出率が下がる
+- `spam_image_before_spread` は `score=0.023` で見逃しており、拡散前の画像スパム検知は弱い
+- `normal_incident_resource_link_wave` は最大 `score=0.798` まで上がり、review には乗るが quarantine には届かなかった
+
+現時点の判断:
+
+- Tiny AI は補助スコアとしては有望
+- AI スコア単体で削除、Timeout、ロール制限はしない
+- quarantine は AI 高スコアに加えて Hard Evidence Gate を必須にする
+- 画像スパムは AI ではなく、同一 fingerprint の拡散検知を主役にする
+- 初期運用では Shadow mode でスコア分布を見てから Safe mode に移行する
+
 ## データ保存方針
 
 この Bot は、プライバシーと軽量運用を重視します。
@@ -172,6 +279,9 @@ go build ./cmd/sentinel
 cmd/sentinel/
   main.go
 
+cmd/ai-experiment/
+  main.go
+
 internal/config/
   config.go
 
@@ -189,6 +299,11 @@ internal/features/
   simhash.go
   features.go
 
+internal/model/
+  tiny_model.go
+  explanation.go
+  experiment.go
+
 internal/profile/
   profile.go
   topk.go
@@ -198,6 +313,9 @@ internal/store/
   sqlite.go
   migrations.go
   models.go
+
+internal/testdata/
+  synthetic.go
 ```
 
 ## 実装メモ
@@ -259,14 +377,15 @@ https://example.com/a/b -> example.com
 
 ## 今後の実装予定
 
-次の実装単位は Step 4〜5 が自然です。
+次の実装単位は、実験用 TinyModel を Bot 本体に接続する Step 4〜5 が自然です。
 
 Step 4:
 
-- `TinyModel` の実装
-- `Predict`
-- `Train`
-- 特徴量寄与度の説明生成
+- guild ごとの TinyModel 読み込み
+- `models` テーブルへの weight / bias 保存
+- MESSAGE_CREATE から AI score を算出
+- AI score と上位理由を構造化ログに出力
+- まだ Discord 上の削除や制限には接続しない
 
 Step 5:
 
@@ -275,6 +394,7 @@ Step 5:
 - Strict Content Hold
 - Hard Evidence Gate
 - Shadow / Safe / Aggressive mode の action 分岐
+- AI score 単体ではなく Hard Evidence と組み合わせて quarantine 判定
 
 その後、Step 6 以降で検疫チャンネル、Mod ボタン、feedback 学習、制限ロール、Slash Commands を実装します。
 

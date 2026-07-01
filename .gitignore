@@ -1,5 +1,7 @@
 /sentinel
 /sentinel.exe
+/ai-experiment
+/ai-experiment.exe
 *.db
 *.db-shm
 *.db-wal
